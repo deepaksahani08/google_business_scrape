@@ -29,12 +29,18 @@ from app.scraper.browser import BrowserSession
 INDEX_PATH: Path = BASE_DIR / "public" / "index.html"
 
 #: Stop before Vercel's 300-second function limit so partial results still return.
-TIME_BUDGET_SEC = 240.0
+#: Raise SCRAPE_TIME_BUDGET_SEC only if the function's max duration is raised too.
+TIME_BUDGET_SEC = float(os.getenv("SCRAPE_TIME_BUDGET_SEC", "240"))
 COLLECT_TIMEOUT_SEC = 75.0
+#: Scrolling the feed for a large search takes longer than a small one.
+LARGE_COLLECT_TIMEOUT_SEC = 120.0
 MAX_BODY_BYTES = 4096
 MAX_TEXT_LENGTH = 100
-MAX_RESULTS_LIMIT = 50
+#: Google Maps rarely lists more than about 120 places for one search.
+MAX_RESULTS_LIMIT = int(os.getenv("SCRAPE_MAX_RESULTS", "200"))
 DEFAULT_RESULTS = 20
+#: Above this many leads, open more pages at once to fit the time budget.
+LARGE_SEARCH_THRESHOLD = 50
 
 #: Chromium is memory hungry, so each instance runs one scrape at a time.
 _SCRAPE_SLOT = threading.BoundedSemaphore(1)
@@ -80,10 +86,11 @@ async def _collect_urls(
     location: str,
 ) -> list[str]:
     """Collect place URLs, treating a slow search as no results."""
+    large = config.google_maps_max_results > LARGE_SEARCH_THRESHOLD
     try:
         return await asyncio.wait_for(
             google_maps.collect_business_urls(browser, config, category, location),
-            timeout=COLLECT_TIMEOUT_SEC,
+            timeout=LARGE_COLLECT_TIMEOUT_SEC if large else COLLECT_TIMEOUT_SEC,
         )
     except TimeoutError:
         logger.warning("Google Maps search timed out for '{} in {}'", category, location)
@@ -97,7 +104,7 @@ async def scrape(category: str, location: str, max_results: int) -> dict:
         Config(),
         google_maps_max_results=max_results,
         headless=True,
-        concurrency=3,
+        concurrency=5 if max_results > LARGE_SEARCH_THRESHOLD else 3,
         request_delay_sec=0.2,
         http_timeout_sec=8.0,
         browser_timeout_ms=20000,
@@ -129,6 +136,8 @@ async def scrape(category: str, location: str, max_results: int) -> dict:
                     logger.warning("Google Maps place failed: {}", outcome)
 
     return {
+        "requested": max_results,
+        "found": len(urls),
         "count": len(businesses),
         "unfinished": len(pending),
         "results": [business.to_csv_row() for business in businesses],

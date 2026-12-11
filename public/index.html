@@ -47,9 +47,10 @@
     border-radius: 8px;
     padding: 20px;
   }
-  .fields { display: grid; grid-template-columns: 1fr 1fr 140px; gap: 16px; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr 160px; gap: 16px; }
+  .fields .custom { grid-column: 3; }
   label { display: block; margin-bottom: 4px; font-size: .875rem; font-weight: 600; }
-  input {
+  input, select {
     width: 100%;
     min-height: 44px;
     padding: 8px 12px;
@@ -72,7 +73,7 @@
   }
   button:disabled { opacity: .6; cursor: progress; }
   button.secondary { background: transparent; color: var(--accent); }
-  input:focus-visible, button:focus-visible, a:focus-visible {
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -109,6 +110,7 @@
   @media (max-width: 640px) {
     main { padding-top: 24px; }
     .fields { grid-template-columns: 1fr; }
+    .fields .custom { grid-column: auto; }
     .actions button { width: 100%; }
   }
 </style>
@@ -129,13 +131,24 @@
         <input id="location" name="location" value="Dallas, TX" maxlength="100" required autocomplete="off">
       </div>
       <div>
-        <label for="max">Max results</label>
-        <input id="max" name="max" type="number" min="1" max="50" value="20" required>
+        <label for="preset">Leads to find</label>
+        <select id="preset" name="preset">
+          <option value="10">10</option>
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="200">200</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </div>
+      <div class="custom" id="custom-wrap" hidden>
+        <label for="max">How many leads?</label>
+        <input id="max" name="max" type="number" min="1" max="200" step="1" value="30" inputmode="numeric" disabled>
       </div>
     </div>
     <div class="actions">
       <button id="run" type="submit">Run scraper</button>
-      <p class="hint">A search can take up to 4 minutes. Keep this page open.</p>
+      <p class="hint" id="hint">A search can take up to 4 minutes. Keep this page open.</p>
     </div>
   </form>
 
@@ -159,6 +172,22 @@
   const COLUMNS = ["Company Name", "Phone", "Website", "Email", "Address", "Source", "Source URL"];
   const $ = (id) => document.getElementById(id);
   let rows = [];
+  const LARGE_SEARCH = 50;
+
+  function leadCount() {
+    return $("preset").value === "custom" ? Number($("max").value) : Number($("preset").value);
+  }
+
+  function updateLeadInput() {
+    const custom = $("preset").value === "custom";
+    $("custom-wrap").hidden = !custom;
+    $("max").disabled = !custom;
+    $("max").required = custom;
+    if (custom) $("max").focus();
+    $("hint").textContent = leadCount() > LARGE_SEARCH
+      ? "Large searches can take up to 4 minutes and may return fewer leads than asked. Google Maps usually lists about 120 places per search."
+      : "A search can take up to 4 minutes. Keep this page open.";
+  }
 
   function setStatus(message, isError = false) {
     $("status").textContent = message;
@@ -234,7 +263,7 @@
         body: JSON.stringify({
           category: $("category").value,
           location: $("location").value,
-          max_results: Number($("max").value),
+          max_results: leadCount(),
         }),
       });
       const data = await response.json().catch(() => null);
@@ -245,7 +274,9 @@
       if (data.count === 0) {
         setStatus("No businesses found. Google Maps may have blocked this search, so try again in a few minutes.");
       } else if (data.unfinished > 0) {
-        setStatus(`Time ran out before ${data.unfinished} websites were fully checked.`);
+        setStatus(`Time ran out before ${data.unfinished} businesses were checked. Try a smaller number for complete results.`);
+      } else if (data.count < data.requested) {
+        setStatus(`Google Maps listed ${data.count} of the ${data.requested} leads you asked for.`);
       } else {
         setStatus("");
       }
@@ -258,6 +289,8 @@
   }
 
   $("form").addEventListener("submit", runScrape);
+  $("preset").addEventListener("change", updateLeadInput);
+  $("max").addEventListener("input", updateLeadInput);
   $("download").addEventListener("click", downloadCsv);
 </script>
 </body>

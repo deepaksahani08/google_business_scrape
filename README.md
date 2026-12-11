@@ -101,7 +101,7 @@ Example:
 The Vercel version runs the Google Maps scraper and Chromium in a container
 (`Dockerfile.vercel`). It works differently from the local app:
 
-- Each search returns up to 50 businesses and stops after about 4 minutes.
+- Each search returns up to 200 businesses (pick 10–200 or a custom number) and stops after about 4 minutes. Large searches may return partial results.
 - Each server instance runs one search at a time.
 - Results are downloaded from the page and are not saved on the server.
 - Google Maps may block searches from cloud servers.
